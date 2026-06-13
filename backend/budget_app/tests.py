@@ -272,3 +272,65 @@ class ApproveExpenseAPITests(TestCase):
         self.assertEqual(resp.data["status"], ExpenseStatus.APPROVED)
         expense.refresh_from_db()
         self.assertEqual(expense.status, ExpenseStatus.APPROVED)
+
+    def test_approve_overrun_multipart_false_returns_409(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("8000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("3000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(url, {"confirm_overrun": "false"})
+        self.assertEqual(resp.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("overrun_warning", resp.data)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, ExpenseStatus.SUBMITTED)
+
+    def test_approve_overrun_multipart_zero_returns_409(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("8000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("3000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(url, {"confirm_overrun": "0"})
+        self.assertEqual(resp.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("overrun_warning", resp.data)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, ExpenseStatus.SUBMITTED)
+
+    def test_approve_overrun_multipart_true_returns_200(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("8000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("3000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(
+            url,
+            {"confirm_overrun": "true", "approval_comment": "表单超支确认"},
+        )
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["status"], ExpenseStatus.APPROVED)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, ExpenseStatus.APPROVED)
+        self.assertEqual(expense.approval_comment, "表单超支确认")
+
+    def test_approve_overrun_multipart_no_param_returns_409(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("8000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("3000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(url, {})
+        self.assertEqual(resp.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("overrun_warning", resp.data)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, ExpenseStatus.SUBMITTED)
+
+    def test_approve_no_overrun_multipart_returns_200(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("1000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("2000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(url, {})
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(resp.data["status"], ExpenseStatus.APPROVED)
+
+    def test_approve_overrun_json_false_still_returns_409(self):
+        item = _make_budget_item(self.sheet, budget_amount=Decimal("10000.00"), spent_amount=Decimal("8000.00"))
+        expense = _make_expense(item, self.supplier, amount=Decimal("3000.00"))
+        url = reverse("expense-approve", kwargs={"pk": expense.id})
+        resp = self.client.post(url, {"confirm_overrun": False}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_409_CONFLICT)
+        self.assertIn("overrun_warning", resp.data)
+        expense.refresh_from_db()
+        self.assertEqual(expense.status, ExpenseStatus.SUBMITTED)
