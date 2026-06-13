@@ -6,7 +6,7 @@ from budget_app.filters.expense_filter import ExpenseRecordFilter
 from budget_app.models import ExpenseRecord
 from budget_app.permissions import BudgetRBACPermission
 from budget_app.serializers.expense_serializer import ExpenseRecordSerializer
-from budget_app.services.expense_service import ExpenseService
+from budget_app.services.expense_service import ExpenseService, OverrunWarning
 
 
 class ExpenseRecordViewSet(viewsets.ModelViewSet):
@@ -23,12 +23,32 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         self.approval_action = True
-        expense = ExpenseService().approve(
+        result = ExpenseService().approve(
             self.get_object(),
             str(request.user.id or "system"),
             request.data.get("approval_comment", ""),
+            confirm_overrun=request.data.get("confirm_overrun", False),
         )
-        return Response(self.get_serializer(expense).data, status=status.HTTP_200_OK)
+
+        if isinstance(result, OverrunWarning):
+            return Response(
+                {
+                    "detail": "该支出审批后将超出预算，请确认是否继续。",
+                    "overrun_warning": {
+                        "budget_item_id": result.budget_item_id,
+                        "budget_item_name": result.budget_item_name,
+                        "budget_amount": str(result.budget_amount),
+                        "current_spent": str(result.current_spent),
+                        "expense_amount": str(result.expense_amount),
+                        "projected_spent": str(result.projected_spent),
+                        "overrun_amount": str(result.overrun_amount),
+                        "overrun_percentage": str(result.overrun_percentage),
+                    },
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        return Response(self.get_serializer(result).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])
     def pay(self, request, pk=None):
