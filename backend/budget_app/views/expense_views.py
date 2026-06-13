@@ -9,6 +9,14 @@ from budget_app.serializers.expense_serializer import ExpenseRecordSerializer
 from budget_app.services.expense_service import ExpenseService, OverrunWarning
 
 
+def _strict_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() == "true"
+    return False
+
+
 class ExpenseRecordViewSet(viewsets.ModelViewSet):
     queryset = ExpenseRecord.objects.select_related("budget_item", "supplier").all()
     serializer_class = ExpenseRecordSerializer
@@ -23,11 +31,13 @@ class ExpenseRecordViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         self.approval_action = True
+        confirm_overrun_raw = request.data.get("confirm_overrun")
+        confirm_overrun = _strict_bool(confirm_overrun_raw)
         result = ExpenseService().approve(
             self.get_object(),
             str(request.user.id or "system"),
             request.data.get("approval_comment", ""),
-            confirm_overrun=request.data.get("confirm_overrun", False),
+            confirm_overrun=confirm_overrun,
         )
 
         if isinstance(result, OverrunWarning):
